@@ -281,6 +281,7 @@ export const TranscriptEditor = forwardRef(
         if (wordIdx != null) {
           const frameId = String(wordIdx).padStart(4, "0");
           const imageUrl = `https://storage.googleapis.com/video-task-assistance/shopping_frames/frame_${frameId}.jpg`;
+          // const imageUrl = "https://storage.googleapis.com/video-task-assistance/muffin_frames/frame_0002.jpg"
           fetchOpenAIDescription(imageUrl).then(desc => {
             speakTTS(desc);
             if (liveRegionRef.current) {
@@ -302,10 +303,11 @@ export const TranscriptEditor = forwardRef(
     async function fetchOpenAIDescription(imageUrl) {
       console.log(imageUrl)
       try {
-        const response = await fetch("https://resolute-circular-silkworm.glitch.me/", {
+        const response = await fetch("http://localhost:3000/image-describe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: "https://upload.wikimedia.org/wikipedia/commons/thumb/d/dd/Gfp-wisconsin-madison-the-nature-boardwalk.jpg/2560px-Gfp-wisconsin-madison-the-nature-boardwalk.jpg",
+          body: JSON.stringify({ imageUrl })
+
         });
     
         if (!response.ok) {
