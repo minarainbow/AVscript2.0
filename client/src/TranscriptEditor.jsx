@@ -9,7 +9,6 @@ import {
   Editor,
   EditorState,
   convertFromRaw,
-  Modifier,
   SelectionState,
   getDefaultKeyBinding,
   DefaultDraftBlockRenderMap
@@ -17,19 +16,30 @@ import {
 import Immutable from "immutable";
 import chaptersList from "./chapters.json";
 
-
 // ---- CONFIG ----
 const blockRenderMap = DefaultDraftBlockRenderMap.merge(
   Immutable.Map({
     "header-two": {
       element: "h2",
       wrapper: <section aria-label="chapter-heading" />
+    },
+    "pause": {
+      element: "div",
+      wrapper: <section aria-label="pause-block" />
     }
   })
 );
 
+// Custom style for pause blocks (optional)
+function blockStyleFn(block) {
+  if (block.getType() === "pause") {
+    return "pause-block";
+  }
+  return "";
+}
+
 export const TranscriptEditor = forwardRef(
-  ({ transcriptWords, keptWords, setKeptWords, onSpaceOnWord }, ref) => {
+  ({ transcriptWords, setKeptWords, onSpaceOnWord, onPauseDeleted }, ref) => {
     const editorComponentRef = useRef();
     const liveRegionRef = useRef();
 
@@ -50,7 +60,7 @@ export const TranscriptEditor = forwardRef(
           });
           curChapterIdx++;
         }
-        // Gather all words until the next chapter
+        // Gather all words until the next chapter or next pause
         const nextChapterIdx =
           curChapterIdx < chaptersList.length
             ? chaptersList[curChapterIdx].startWordIdx
@@ -59,6 +69,14 @@ export const TranscriptEditor = forwardRef(
         let paraStartIdx = i;
         while (i < nextChapterIdx) {
           paraWords.push(transcriptWords[i].word);
+          // Check for a pause (insert after this block)
+          if (i + 1 < transcriptWords.length) {
+            const gap = transcriptWords[i + 1].start - transcriptWords[i].end;
+            if (gap >= 3.0) {
+              i++;
+              break;
+            }
+          }
           i++;
         }
         if (paraWords.length > 0) {
@@ -66,6 +84,23 @@ export const TranscriptEditor = forwardRef(
             type: "unstyled",
             text: paraWords.join(" "),
             data: { startWordIdx: paraStartIdx, endWordIdx: i - 1 }
+          });
+        }
+        // Add pause block if appropriate
+        if (
+          i < transcriptWords.length &&
+          i > 0 &&
+          transcriptWords[i].start - transcriptWords[i - 1].end >= 3.0
+        ) {
+          const gap = transcriptWords[i].start - transcriptWords[i - 1].end;
+          blocks.push({
+            type: "pause",
+            text: `[Pause: ${gap.toFixed(1)}s]`,
+            data: {
+              pauseStart: transcriptWords[i - 1].end,
+              pauseEnd: transcriptWords[i].start,
+              duration: gap
+            }
           });
         }
       }
@@ -76,47 +111,12 @@ export const TranscriptEditor = forwardRef(
       EditorState.createWithContent(buildInitialContent())
     );
 
-    // ---- 2. CHAPTERS ----
-    const [chapters, setChapters] = useState(() =>
-      chaptersList.map((ch, idx) => ({
-        ...ch,
-        startBlockIdx: null,
-        endBlockIdx: null
-      }))
-    );
-    useEffect(() => {
-      const content = editorState.getCurrentContent();
-      const blocksArray = content.getBlocksAsArray();
-      const newChapters = [];
-      blocksArray.forEach((block, idx) => {
-        if (block.getType() === "header-two") {
-          const chapterTitle = block.getText();
-          const chapterDef = chaptersList.find(ch => ch.title === chapterTitle);
-          if (chapterDef) {
-            if (newChapters.length > 0) {
-              newChapters[newChapters.length - 1].endBlockIdx = idx - 1;
-            }
-            newChapters.push({
-              ...chapterDef,
-              startBlockIdx: idx,
-              endBlockIdx: null
-            });
-          }
-        }
-      });
-      if (newChapters.length > 0) {
-        newChapters[newChapters.length - 1].endBlockIdx = blocksArray.length - 1;
-      }
-      setChapters(newChapters);
-    }, [editorState]);
-
-    // ---- 3. IMPERATIVE HANDLE ----
+    // ---- 2. Imperative handle for parent (focus, focusWord)
     useImperativeHandle(ref, () => ({
       focus: () => {
         if (editorComponentRef.current) editorComponentRef.current.focus();
       },
       focusWord: (wordIdx) => {
-        // Move caret to wordIdx in the paragraph
         const content = editorState.getCurrentContent();
         const blocksArray = content.getBlocksAsArray();
         let blockIdx = blocksArray.findIndex(
@@ -134,7 +134,7 @@ export const TranscriptEditor = forwardRef(
         const words = text.split(/\s+/);
         let offset = 0;
         for (let i = 0; i < wordIdx - startIdx; ++i) {
-          offset += (words[i]?.length ?? 0) + 1; // +1 for space
+          offset += (words[i]?.length ?? 0) + 1;
         }
         if (offset > text.length) offset = text.length;
         const blockKey = block.getKey();
@@ -144,25 +144,67 @@ export const TranscriptEditor = forwardRef(
         });
         setEditorState(EditorState.forceSelection(editorState, selection));
         setTimeout(() => {
-          if (editorComponentRef.current) {
-            editorComponentRef.current.focus();
-          }
+          if (editorComponentRef.current) editorComponentRef.current.focus();
         }, 0);
       }
     }));
 
-    // ---- 4. FILTER CHANGE (block all insertions) ----
-    function filterEditorChange(newState, prevState) {
-      // Only allow deletions (not insertions or replacements)
-      const prevText = prevState.getCurrentContent().getPlainText();
-      const newText = newState.getCurrentContent().getPlainText();
-      if (newText.length <= prevText.length && prevText.startsWith(newText)) {
-        return newState;
-      }
-      return prevState; // block insertion
-    }
+    // ---- API + TTS ----
+async function fetchOpenAIDescription(imageUrl) {
+  try {
+    const response = await fetch("https://avscript2-0.onrender.com/image-describe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageUrl })
+    });
+    if (!response.ok) throw new Error("Proxy server error");
+    const data = await response.json();
+    return data.description || "No description found.";
+  } catch (e) {
+    return "Failed to retrieve description.";
+  }
+}
 
-    // ---- 5. KEY HANDLERS ----
+function speakTTS(text) {
+  if ("speechSynthesis" in window) {
+    const msg = new window.SpeechSynthesisUtterance(text);
+    msg.rate = 1.2;
+    window.speechSynthesis.speak(msg);
+  }
+}
+
+
+    // ---- 3. Detect pause deletion
+    const prevPausesRef = useRef([]);
+    useEffect(() => {
+      const content = editorState.getCurrentContent();
+      const blocksArray = content.getBlocksAsArray();
+      const currentPauses = blocksArray
+        .filter(block => block.getType() === "pause")
+        .map(block => {
+          const data = block.getData();
+          return {
+            pauseStart: data.get("pauseStart"),
+            pauseEnd: data.get("pauseEnd")
+          };
+        });
+      const prevPauses = prevPausesRef.current;
+      if (prevPauses.length) {
+        for (const prevPause of prevPauses) {
+          const stillExists = currentPauses.some(
+            p =>
+              Math.abs(p.pauseStart - prevPause.pauseStart) < 0.01 &&
+              Math.abs(p.pauseEnd - prevPause.pauseEnd) < 0.01
+          );
+          if (!stillExists && typeof onPauseDeleted === "function") {
+            onPauseDeleted(prevPause.pauseStart, prevPause.pauseEnd);
+          }
+        }
+      }
+      prevPausesRef.current = currentPauses;
+    }, [editorState, onPauseDeleted]);
+
+    // ---- 4. Key Handlers (fully editable, space still triggers play/pause)
     const keyBindingFn = (e) => {
       if (e.key === " " && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         return "play-pause";
@@ -170,38 +212,105 @@ export const TranscriptEditor = forwardRef(
       if (e.key.toLowerCase() === "i" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         return "inspect";
       }
-      if (["Backspace", "Delete"].includes(e.key)) {
-        return getDefaultKeyBinding(e);
-      }
-      return null; // block everything else
+      return getDefaultKeyBinding(e);
     };
+
+    function handleEditorChange(newEditorState) {
+      setEditorState(newEditorState);
+      if (setKeptWords) {
+        // Only consider real word blocks (unstyled)
+        const content = newEditorState.getCurrentContent();
+        const blocks = content.getBlocksAsArray();
+        let newWords = [];
+        for (let block of blocks) {
+          if (block.getType() === "unstyled") {
+            const blockText = block.getText();
+            const words = blockText.match(/\S+/g) || [];
+            newWords = newWords.concat(words);
+          }
+        }
+        // Map to transcriptWords
+        let cursor = 0;
+        const updatedKeptWords = [];
+        for (const w of newWords) {
+          while (
+            cursor < transcriptWords.length &&
+            transcriptWords[cursor].word !== w
+          ) {
+            cursor++;
+          }
+          if (cursor < transcriptWords.length) {
+            updatedKeptWords.push(transcriptWords[cursor]);
+            cursor++;
+          }
+        }
+        setKeptWords(updatedKeptWords);
+      }
+    }
 
     const handleKeyCommand = (command, _editorState) => {
       if (command === "play-pause") {
-        // Play/pause from chapter or word
+        // Get wordIdx under cursor, or handle pause
         const selection = _editorState.getSelection();
         const content = _editorState.getCurrentContent();
         const blockKey = selection.getAnchorKey();
         const block = content.getBlockForKey(blockKey);
-
-        if (block.getType() === "header-two") {
-          const chapterTitle = block.getText();
-          const chapter = chapters.find(ch => ch.title === chapterTitle);
-          if (chapter) {
-            const blocksArray = content.getBlocksAsArray();
-            for (
-              let idx = chapter.startBlockIdx + 1;
-              idx <= chapter.endBlockIdx;
-              idx++
-            ) {
-              const blk = blocksArray[idx];
-              const sIdx = blk.getData().get("startWordIdx");
-              if (typeof sIdx === "number") {
-                onSpaceOnWord(sIdx);
-                break;
-              }
+        if (block.getType() === "pause") {
+          // Optional: move focus to next block if playing from pause block
+          const blocksArray = content.getBlocksAsArray();
+          const idx = blocksArray.findIndex(b => b.getKey() === blockKey);
+          if (idx !== -1 && idx < blocksArray.length - 1) {
+            const nextBlock = blocksArray[idx + 1];
+            const selection = SelectionState.createEmpty(nextBlock.getKey());
+            setEditorState(EditorState.forceSelection(_editorState, selection));
+            setTimeout(() => {
+              if (editorComponentRef.current) editorComponentRef.current.focus();
+            }, 0);
+          }
+          return "handled";
+        }
+        // Otherwise, play/pause based on word
+        const startIdx = block.getData().get("startWordIdx");
+        if (typeof startIdx === "number") {
+          const text = block.getText();
+          const caret = selection.getAnchorOffset();
+          // Find which word caret is at
+          const wordBoundaries = [];
+          let lastSpace = -1;
+          for (let i = 0; i <= text.length; i++) {
+            if (i === text.length || text[i] === " ") {
+              wordBoundaries.push([lastSpace + 1, i]);
+              lastSpace = i;
             }
           }
+          let wordIdxInBlock = 0;
+          for (let i = 0; i < wordBoundaries.length; i++) {
+            const [start, end] = wordBoundaries[i];
+            if (caret >= start && caret <= end) {
+              wordIdxInBlock = i;
+              break;
+            }
+          }
+          const globalWordIdx = startIdx + wordIdxInBlock;
+          if (onSpaceOnWord) onSpaceOnWord(globalWordIdx);
+          setTimeout(() => {
+            if (editorComponentRef.current) editorComponentRef.current.focus();
+          }, 0);
+          return "handled";
+        }
+        return "not-handled";
+      }
+      if (command === "inspect") {
+        const selection = _editorState.getSelection();
+        const content = _editorState.getCurrentContent();
+        const blockKey = selection.getAnchorKey();
+        const block = content.getBlockForKey(blockKey);
+      
+        let wordIdx = null;
+        if (block.getType() === "pause") {
+          // Optionally ignore or provide special pause description
+          speakTTS("This is a pause in the video.");
+          return "handled";
         } else {
           const startIdx = block.getData().get("startWordIdx");
           if (typeof startIdx === "number") {
@@ -224,64 +333,13 @@ export const TranscriptEditor = forwardRef(
                 break;
               }
             }
-            const globalWordIdx = startIdx + wordIdxInBlock;
-            onSpaceOnWord(globalWordIdx);
+            wordIdx = startIdx + wordIdxInBlock;
           }
-        }
-        return "handled";
-      }
-      if (command === "inspect") {
-        // Get wordIdx at caret
-        const selection = _editorState.getSelection();
-        const content = _editorState.getCurrentContent();
-        const blockKey = selection.getAnchorKey();
-        const block = content.getBlockForKey(blockKey);
-        let wordIdx = null;
-        if (block.getType() === "header-two") {
-          // Use first word after heading
-          const chapterTitle = block.getText();
-          const chapter = chapters.find(ch => ch.title === chapterTitle);
-          if (chapter) {
-            const blocksArray = content.getBlocksAsArray();
-            for (
-              let idx = chapter.startBlockIdx + 1;
-              idx <= chapter.endBlockIdx;
-              idx++
-            ) {
-              const blk = blocksArray[idx];
-              const sIdx = blk.getData().get("startWordIdx");
-              if (typeof sIdx === "number") {
-                wordIdx = sIdx;
-                break;
-              }
-            }
-          }
-        } else {
-          const startIdx = block.getData().get("startWordIdx");
-          const text = block.getText();
-          const caret = selection.getAnchorOffset();
-          const wordBoundaries = [];
-          let lastSpace = -1;
-          for (let i = 0; i <= text.length; i++) {
-            if (i === text.length || text[i] === " ") {
-              wordBoundaries.push([lastSpace + 1, i]);
-              lastSpace = i;
-            }
-          }
-          let wordIdxInBlock = 0;
-          for (let i = 0; i < wordBoundaries.length; i++) {
-            const [start, end] = wordBoundaries[i];
-            if (caret >= start && caret <= end) {
-              wordIdxInBlock = i;
-              break;
-            }
-          }
-          wordIdx = startIdx + wordIdxInBlock;
         }
         if (wordIdx != null) {
+          // Compose image URL for this word index
           const frameId = String(wordIdx).padStart(4, "0");
           const imageUrl = `https://storage.googleapis.com/video-task-assistance/shopping_frames/frame_${frameId}.jpg`;
-          // const imageUrl = "https://storage.googleapis.com/video-task-assistance/muffin_frames/frame_0002.jpg"
           fetchOpenAIDescription(imageUrl).then(desc => {
             speakTTS(desc);
             if (liveRegionRef.current) {
@@ -291,45 +349,11 @@ export const TranscriptEditor = forwardRef(
         }
         return "handled";
       }
-      // block all other input
+      
       return "not-handled";
     };
 
-    // Prevent all input except deletions/backspace/space/i
-    function handleBeforeInput() { return "handled"; }
-    function handlePastedText() { return "handled"; }
-
-    // ---- API + TTS ----
-    async function fetchOpenAIDescription(imageUrl) {
-      console.log(imageUrl)
-      try {
-        const response = await fetch("http://localhost:3000/image-describe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imageUrl })
-
-        });
-    
-        if (!response.ok) {
-          throw new Error("Proxy server error");
-        }
-        const data = await response.json();
-        // Adjust the returned property to match your proxy's response shape
-        return data.description || "No description found.";
-      } catch (e) {
-        return "Failed to retrieve description.";
-      }
-    }
-
-    function speakTTS(text) {
-      if ("speechSynthesis" in window) {
-        const msg = new window.SpeechSynthesisUtterance(text);
-        msg.rate = 1.2;
-        window.speechSynthesis.speak(msg);
-      }
-    }
-
-    // ---- 10. RENDER ----
+    // ---- 5. Render
     return (
       <div
         role="region"
@@ -356,15 +380,12 @@ export const TranscriptEditor = forwardRef(
         <Editor
           ref={editorComponentRef}
           editorState={editorState}
-          onChange={newState =>
-            setEditorState(filterEditorChange(newState, editorState))
-          }
+          onChange={handleEditorChange}
           spellCheck={false}
           keyBindingFn={keyBindingFn}
           handleKeyCommand={handleKeyCommand}
-          handleBeforeInput={handleBeforeInput}
-          handlePastedText={handlePastedText}
           blockRenderMap={blockRenderMap}
+          blockStyleFn={blockStyleFn}
         />
       </div>
     );

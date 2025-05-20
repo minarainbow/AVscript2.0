@@ -12,7 +12,13 @@ const videoUrl = "https://pub-cc3528f03bcd441aa5aba17d8df00b45.r2.dev/shopping.m
 const FPS = 30;
 
 export default function App() {
+  const [editorState, setEditorState] = useState(() =>
+    EditorState.createWithContent(ContentState.createFromText(
+      transcriptWords.map(w => w.word).join(" ")
+    ))
+  );
   const [keptWords, setKeptWords] = useState(transcriptWords);
+
   const intervals = useMemo(
     () => computeCutIntervals(keptWords, transcriptWords),
     [keptWords]
@@ -39,9 +45,6 @@ export default function App() {
 
   // Editor state in parent so we can control cursor from outside
   const initialText = transcriptWords.map(w => w.word).join(" ");
-  const [editorState, setEditorState] = React.useState(
-    () => EditorState.createWithContent(ContentState.createFromText(initialText))
-  );
   const transcriptEditorRef = useRef();
 
   // --- Player control via ref ---
@@ -107,7 +110,7 @@ export default function App() {
   // Spacebar handler
   const handleTranscriptSpace = (wordIdx) => {
     if (!videoLoaded || !intervals.length || !playerRef.current) return;
-  
+
     if (!playerRef.current.isPlaying()) {
       // Jump to frame and play
       const frame = getFrameForWordIndex(wordIdx);
@@ -128,7 +131,7 @@ export default function App() {
       }
     }
   };
-  
+
 
   return (
     <div style={{ display: "flex", height: "100vh", fontSize: 18 }}>
@@ -149,10 +152,9 @@ export default function App() {
         <TranscriptEditor
           ref={transcriptEditorRef}
           transcriptWords={transcriptWords}
-          keptWords={keptWords}
-          setKeptWords={setKeptWords}
           editorState={editorState}
           setEditorState={setEditorState}
+          setKeptWords={setKeptWords}
           onSpaceOnWord={handleTranscriptSpace}
         />
       </div>

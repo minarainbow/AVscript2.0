@@ -5,7 +5,14 @@ import cors from "cors";
 
 const app = express();
 app.use(cors());
+app.use(cors({
+  origin: "*", // (or restrict to your frontend URL)
+  methods: ["GET", "POST", "OPTIONS"],
+  allowedHeaders: ["Content-Type"],
+}));
+
 app.use(express.json());
+
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY }); // set on Glitch/Render dashboard
 

@@ -1,26 +1,32 @@
-// computeCutIntervals.js
-export function computeCutIntervals(keptWords, allWords) {
+export function computeCutIntervals(keptWords, allWords, deletedPauses = []) {
   if (!keptWords.length) return [];
-  // Find the indices in the original array
-  const originalIndices = keptWords.map(word => allWords.indexOf(word));
-  // Group consecutive indices
+
   let intervals = [];
-  let startIdx = 0;
-  while (startIdx < originalIndices.length) {
-    let endIdx = startIdx;
-    while (
-      endIdx + 1 < originalIndices.length &&
-      originalIndices[endIdx + 1] === originalIndices[endIdx] + 1
+  let curStart = keptWords[0].start;
+  let lastEnd = keptWords[0].end;
+
+  for (let i = 1; i < keptWords.length; ++i) {
+    const prev = keptWords[i - 1];
+    const cur = keptWords[i];
+    const gap = cur.start - prev.end;
+
+    // Check for a long pause and if it's NOT deleted
+    if (
+      gap >= 3.0 &&
+      !deletedPauses.some(
+        p =>
+          Math.abs(p.pauseStart - prev.end) < 0.01 &&
+          Math.abs(p.pauseEnd - cur.start) < 0.01
+      )
     ) {
-      endIdx++;
+      // End current interval at prev.end, start new at cur.start
+      intervals.push({ start: curStart, end: prev.end });
+      curStart = cur.start;
     }
-    const from = originalIndices[startIdx];
-    const to = originalIndices[endIdx];
-    intervals.push({
-      start: allWords[from].start,
-      end: allWords[to].end,
-    });
-    startIdx = endIdx + 1;
+    lastEnd = cur.end;
   }
+  // Add last interval
+  intervals.push({ start: curStart, end: lastEnd });
+
   return intervals;
 }
