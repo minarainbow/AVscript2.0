@@ -15,6 +15,7 @@ import {
 } from "draft-js";
 import Immutable from "immutable";
 import chaptersList from "./chapters.json";
+import { describeFrame } from "./openai";
 
 // ---- CONFIG ----
 const blockRenderMap = DefaultDraftBlockRenderMap.merge(
@@ -150,24 +151,6 @@ export const TranscriptEditor = forwardRef(
     }));
 
     // ---- API + TTS ----
-const SERVER_URL =
-  import.meta.env.VITE_SERVER_URL || "https://avscript2-0.onrender.com";
-
-async function fetchOpenAIDescription(imageUrl) {
-  try {
-    const response = await fetch(`${SERVER_URL}/image-describe`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl })
-    });
-    if (!response.ok) throw new Error("Proxy server error");
-    const data = await response.json();
-    return data.description || "No description found.";
-  } catch (e) {
-    return "Failed to retrieve description.";
-  }
-}
-
 function speakTTS(text) {
   if ("speechSynthesis" in window) {
     const msg = new window.SpeechSynthesisUtterance(text);
@@ -343,7 +326,7 @@ function speakTTS(text) {
           // Compose image URL for this word index
           const frameId = String(wordIdx).padStart(4, "0");
           const imageUrl = `https://storage.googleapis.com/video-task-assistance/shopping_frames/frame_${frameId}.jpg`;
-          fetchOpenAIDescription(imageUrl).then(desc => {
+          describeFrame(imageUrl).then(desc => {
             speakTTS(desc);
             if (liveRegionRef.current) {
               liveRegionRef.current.innerText = desc;

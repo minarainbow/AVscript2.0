@@ -45,7 +45,8 @@ AVscript 2.0 brings the core interaction to the browser with a small, hackable c
   from that word. Press <kbd>Space</kbd> again to pause, and the caret moves to the word being spoken,
   so reading and listening stay in sync.
 - **Ask what is on screen.** Press <kbd>i</kbd> (inspect) on a word. The frame for that moment is
-  sent to a vision model (`gpt-4.1-mini`), which returns a description of three sentences or fewer.
+  sent to a vision model (`gpt-4.1-mini`) using **your own OpenAI API key**, and the model returns
+  a description of three sentences or fewer.
   The description is spoken with the browser's text-to-speech and announced through an
   `aria-live` region for screen-reader users.
 
@@ -61,23 +62,23 @@ AVscript 2.0 brings the core interaction to the browser with a small, hackable c
 ## How it works
 
 ```
-┌──────────────────────── client (React + Vite) ────────────────────────┐
-│                                                                        │
-│  shopping.json ──► TranscriptEditor (Draft.js)                         │
-│  (word, start, end)   • chapter headings from chapters.json            │
-│                       • pause blocks for gaps ≥ 3 s                    │
-│                       • keptWords ──► computeCutIntervals()            │
-│                                             │                          │
-│                                             ▼                          │
-│                       VideoEditor (@remotion/player)                   │
-│                       plays only the kept intervals as one sequence    │
-│                                                                        │
-│  "i" on a word ──► frame image URL ──► POST /image-describe ──┐        │
-│  speechSynthesis + aria-live ◄──────── description ◄──────────┤        │
-└───────────────────────────────────────────────────────────────┼────────┘
-                                                                │
-                         server (Express) ──► OpenAI gpt-4.1-mini (vision)
+┌─────────────────────────── browser (React + Vite) ───────────────────────────┐
+│                                                                               │
+│  shopping.json ──► TranscriptEditor (Draft.js)                                │
+│  (word, start, end)   • chapter headings from chapters.json                   │
+│                       • pause blocks for gaps ≥ 3 s                           │
+│                       • keptWords ──► computeCutIntervals()                   │
+│                                             │                                 │
+│                                             ▼                                 │
+│                       VideoEditor (@remotion/player)                          │
+│                       plays only the kept intervals as one sequence           │
+│                                                                               │
+│  "i" on a word ──► frame image URL ──► OpenAI gpt-4.1-mini (user's own key)   │
+│  speechSynthesis + aria-live ◄──────── description                            │
+└───────────────────────────────────────────────────────────────────────────────┘
 ```
+
+There is no backend: everything runs in the browser.
 
 - **`client/src/shopping.json`**: word-level transcript (`{ word, start, end }`) of the demo video.
 - **`client/src/chapters.json`**: chapter titles and the word index where each one starts.
@@ -85,30 +86,29 @@ AVscript 2.0 brings the core interaction to the browser with a small, hackable c
   key bindings, inspect, text-to-speech, live region).
 - **`client/src/computeintervals.jsx`**: turns the words that remain into time intervals to play.
 - **`client/src/VideoEditor.jsx`, `RemotionVideo.jsx`**: the Remotion player that stitches the intervals together.
-- **`server/server.js`**: a small proxy that keeps the OpenAI key on the server and exposes `POST /image-describe`.
+- **`client/src/ApiKeyField.jsx`, `openai.js`**: the API key field and the call to OpenAI that describes a frame.
 
 ## Running locally
 
-Requirements: Node.js 18+ and an OpenAI API key.
-
-**1. Start the description server**
-
-```bash
-cd server
-npm install
-OPENAI_API_KEY=sk-... npm start        # listens on http://localhost:3000
-```
-
-**2. Start the client**
+Requirements: Node.js 18+.
 
 ```bash
 cd client
 npm install
-VITE_SERVER_URL=http://localhost:3000 npm run dev
+npm run dev
 ```
 
 Open the URL that Vite prints. Click into the transcript and press <kbd>Space</kbd> to play.
-If `VITE_SERVER_URL` is not set, the client uses the hosted demo server.
+
+### Your OpenAI API key
+
+Everything except inspect works without a key. To hear frame descriptions, paste your own
+[OpenAI API key](https://platform.openai.com/api-keys) into the **OpenAI API key** field above the transcript.
+
+- The key is saved in this browser's `localStorage` and is sent only to `api.openai.com`.
+  It never goes to any other server, and no key is included in this repository.
+- Use **Remove key** to delete it from the browser.
+- To be safe, use a project key with a low spending limit, and don't paste your key on a computer you share.
 
 ### Using your own video
 

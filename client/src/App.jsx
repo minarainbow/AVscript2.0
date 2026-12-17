@@ -3,6 +3,7 @@ import transcriptWords from "./shopping.json";
 import { computeCutIntervals } from "./computeintervals";
 import { VideoEditor } from "./VideoEditor";
 import { TranscriptEditor } from "./TranscriptEditor";
+import { ApiKeyField } from "./ApiKeyField";
 import { prefetch } from "remotion";
 import { EditorState, ContentState } from "draft-js";
 
@@ -149,6 +150,7 @@ export default function App() {
       </div>
       <div style={{ flex: 1, padding: 20 }}>
         <h2>Transcript Editor</h2>
+        <ApiKeyField />
         <TranscriptEditor
           ref={transcriptEditorRef}
           transcriptWords={transcriptWords}
