@@ -14,7 +14,7 @@ app.use(cors({
 app.use(express.json());
 
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY }); // set on Glitch/Render dashboard
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 app.post("/image-describe", async (req, res) => {
     console.log("here")
@@ -40,4 +40,5 @@ app.post("/image-describe", async (req, res) => {
     res.status(500).json({ error: e });
   }
 });
-app.listen(3000, () => console.log("Server running!"));
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

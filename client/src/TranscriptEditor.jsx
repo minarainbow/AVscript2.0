@@ -150,9 +150,12 @@ export const TranscriptEditor = forwardRef(
     }));
 
     // ---- API + TTS ----
+const SERVER_URL =
+  import.meta.env.VITE_SERVER_URL || "https://avscript2-0.onrender.com";
+
 async function fetchOpenAIDescription(imageUrl) {
   try {
-    const response = await fetch("https://avscript2-0.onrender.com/image-describe", {
+    const response = await fetch(`${SERVER_URL}/image-describe`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ imageUrl })
